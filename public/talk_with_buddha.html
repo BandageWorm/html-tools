@@ -18,9 +18,9 @@
   <p class="text-center text-gray-400 text-sm mb-5">文本加密 / 解密工具 · 本项目与宗教无关</p>
 
   <!-- 提示 -->
-  <div id="alertError"
+  <div id="alertError" role="alert" aria-live="assertive"
     class="hidden px-4 py-3 rounded-lg text-sm mb-3 bg-red-100 text-red-700"></div>
-  <div id="alertSuccess"
+  <div id="alertSuccess" role="status" aria-live="polite"
     class="hidden px-4 py-3 rounded-lg text-sm mb-3 bg-green-100 text-green-800"></div>
 
   <!-- 输入 -->
@@ -31,11 +31,14 @@
            transition-colors"></textarea>
 
   <!-- 密码 -->
-  <div class="mt-3">
-    <input type="password" id="inputKey" placeholder="箴言（密码，可选）"
-      class="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm
+  <div class="mt-3 flex gap-2">
+    <input type="password" id="inputKey" placeholder="箴言（密码，可选）" aria-label="箴言（密码，可选）" autocomplete="off"
+      class="flex-1 border border-gray-300 rounded-lg px-3 py-2.5 text-sm
              focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500
              transition-colors">
+    <button type="button" id="btnToggleKey" aria-label="显示箴言"
+      class="px-4 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors shrink-0">
+      显示</button>
   </div>
 
   <!-- 按钮 -->
@@ -56,31 +59,38 @@
            bg-gray-50 focus:outline-none"></textarea>
 
   <!-- 底部 -->
-  <div class="flex justify-between items-center mt-3">
+  <div class="flex justify-between items-center mt-3 gap-2 flex-wrap">
     <button id="btnHelp"
       class="px-5 py-2.5 text-sm border border-gray-300 rounded-lg text-gray-500
              hover:bg-gray-100 transition-colors">
       普渡众生</button>
-    <button id="btnCopy"
-      class="px-6 py-2.5 text-sm rounded-lg text-white
-             bg-emerald-500 hover:bg-emerald-600 transition-colors">
-      复制结果</button>
+    <div class="flex gap-2">
+      <button id="btnUseResult"
+        class="px-5 py-2.5 text-sm rounded-lg text-white
+               bg-sky-500 hover:bg-sky-600 transition-colors">
+        填入输入</button>
+      <button id="btnCopy"
+        class="px-6 py-2.5 text-sm rounded-lg text-white
+               bg-emerald-500 hover:bg-emerald-600 transition-colors">
+        复制结果</button>
+    </div>
   </div>
 
   <footer class="text-center mt-4 text-xs text-gray-400">
-    Based on <a href="https://github.com/takuron/talk-with-buddha" target="_blank"
+    Based on <a href="https://github.com/takuron/talk-with-buddha" target="_blank" rel="noopener noreferrer"
       class="text-gray-500 hover:text-indigo-500">talk-with-buddha</a> by Takuron (MIT)
   </footer>
 </div>
 
 <!-- 帮助弹窗 -->
 <div class="hidden fixed inset-0 bg-black/40 z-50 items-center justify-center" id="helpModal">
-  <div class="bg-white rounded-xl w-[90%] max-w-md p-6 md:p-7 shadow-xl">
-    <h3 class="text-gray-700 font-bold text-base md:text-lg mb-3">普渡众生（帮助）</h3>
+  <div class="bg-white rounded-xl w-[90%] max-w-md p-6 md:p-7 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <h3 id="helpTitle" class="text-gray-700 font-bold text-base md:text-lg mb-3">普渡众生（帮助）</h3>
     <div class="text-sm text-gray-600 leading-relaxed space-y-2">
       <p><span class="font-semibold">Q：这是什么？</span><br>A：一个文本加密/解密小工具。将普通文本加密为佛经风格的密文，也可将密文还原。</p>
-      <p><span class="font-semibold">Q：如何使用？</span><br>A：加密 - 输入原文，可选填箴言（密码），点击"听佛讲经"；解密 - 粘贴密文（以"佛又曰："开头），填入相同箴言，点击"听佛解惑"。</p>
-      <p><span class="font-semibold">Q：为何无法解密？</span><br>A：请确认密文完整且箴言与加密时一致。部分平台可能自动转换繁体字导致密文损坏。</p>
+      <p><span class="font-semibold">Q：如何使用？</span><br>A：加密 - 输入原文，可选填箴言（密码），点击"听佛讲经"；解密 - 粘贴密文（以"佛又曰："开头），填入相同箴言，点击"听佛解惑"。输入变化后旧结果会被清空，避免误用；"填入输入"可将结果填回输入框。</p>
+      <p><span class="font-semibold">Q：为何无法解密？</span><br>A：请确认密文完整且箴言与加密时一致。部分平台可能自动转换繁体字导致密文损坏。解密时会自动忽略空白，并兼容全角/半角冒号前缀。</p>
+      <p><span class="font-semibold">Q：安全吗？</span><br>A：本工具使用与 talk-with-buddha 兼容的 MD5 密钥派生 + AES-CBC 格式，不含完整性校验；未填箴言时使用公开的默认密钥。仅适用于文本混淆/兼容场景，请勿用于保护敏感信息。</p>
     </div>
     <div class="text-right mt-4">
       <button id="btnCloseHelp"
@@ -93,8 +103,10 @@
 <script>
 // ============================================================
 // CryptoJS-compatible AES encrypt/decrypt (pure JS, no CDN)
+// Implements OpenSSL "Salted__" format with MD5 key derivation
 // ============================================================
 (function(){
+  // --- MD5 implementation ---
   function md5(bytes) {
     function f1(b,c,d){return(b&c)|(~b&d)}
     function f2(b,c,d){return(b&d)|(c&~d)}
@@ -107,8 +119,8 @@
     var padded=new Uint8Array(((len+8>>6)+1)*64);
     padded.set(bytes);padded[len]=0x80;
     var dv=new DataView(padded.buffer);
-    dv.setUint32(padded.length-8,len*8,true);
-    dv.setUint32(padded.length-4,0,true);
+    dv.setUint32(padded.length-8,(len*8)>>>0,true);
+    dv.setUint32(padded.length-4,Math.floor(len/0x20000000),true);
     var a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;
     for(var off=0;off<padded.length;off+=64){
       var M=[];for(var j=0;j<16;j++)M[j]=dv.getUint32(off+j*4,true);
@@ -131,6 +143,7 @@
     return out;
   }
 
+  // OpenSSL EVP_BytesToKey (MD5, 1 iteration)
   function evpKDF(password, salt) {
     var pass = new TextEncoder().encode(password);
     var concat = function(a,b){var c=new Uint8Array(a.length+b.length);c.set(a);c.set(b,a.length);return c};
@@ -140,6 +153,7 @@
     return { key: concat(d1, d2), iv: d3 };
   }
 
+  // --- AES-256-CBC (pure JS) ---
   var SBOX=[99,124,119,123,242,107,111,197,48,1,103,43,254,215,171,118,202,130,201,125,250,89,71,240,173,212,162,175,156,164,114,192,183,253,147,38,54,63,247,204,52,165,229,241,113,216,49,21,4,199,35,195,24,150,5,154,7,18,128,226,235,39,178,117,9,131,44,26,27,110,90,160,82,59,214,179,41,227,47,132,83,209,0,237,32,252,177,91,106,203,190,57,74,76,88,207,208,239,170,251,67,77,51,133,69,249,2,127,80,60,159,168,81,163,64,143,146,157,56,245,188,182,218,33,16,255,243,210,205,12,19,236,95,151,68,23,196,167,126,61,100,93,25,115,96,129,79,220,34,42,144,136,70,238,184,20,222,94,11,219,224,50,58,10,73,6,36,92,194,211,172,98,145,149,228,121,231,200,55,109,141,213,78,169,108,86,244,234,101,122,174,8,186,120,37,46,28,166,180,198,232,221,116,31,75,189,139,138,112,62,181,102,72,3,246,14,97,53,87,185,134,193,29,158,225,248,152,17,105,217,142,148,155,30,135,233,206,85,40,223,140,161,137,13,191,230,66,104,65,153,45,15,176,84,187,22];
   var RCON=[1,2,4,8,16,32,64,128,27,54];
 
@@ -159,6 +173,7 @@
     return W;
   }
 
+  // Precompute multiplication tables for MixColumns
   var MUL2=new Uint8Array(256),MUL3=new Uint8Array(256),MUL9=new Uint8Array(256),MUL11=new Uint8Array(256),MUL13=new Uint8Array(256),MUL14=new Uint8Array(256);
   (function(){
     function xtime(a){return((a<<1)^((a&0x80)?0x1b:0))&0xff}
@@ -166,23 +181,29 @@
     for(var i=0;i<256;i++){MUL2[i]=xtime(i);MUL3[i]=xtime(i)^i;MUL9[i]=mul(i,9);MUL11[i]=mul(i,11);MUL13[i]=mul(i,13);MUL14[i]=mul(i,14)}
   })();
 
+  // Inverse SBOX
   var ISBOX=new Uint8Array(256);for(var i=0;i<256;i++)ISBOX[SBOX[i]]=i;
 
   function aesEncryptBlock(block,W){
     var s=new Uint8Array(16);s.set(block);
     var Nr=W.length/4-1;
+    // AddRoundKey
     for(var i=0;i<4;i++){var w=W[i];s[i*4]^=(w>>>24)&0xff;s[i*4+1]^=(w>>>16)&0xff;s[i*4+2]^=(w>>>8)&0xff;s[i*4+3]^=w&0xff}
     for(var r=1;r<=Nr;r++){
+      // SubBytes
       for(var i=0;i<16;i++)s[i]=SBOX[s[i]];
+      // ShiftRows
       var t=s[1];s[1]=s[5];s[5]=s[9];s[9]=s[13];s[13]=t;
       t=s[2];s[2]=s[10];s[10]=t;t=s[6];s[6]=s[14];s[14]=t;
       t=s[15];s[15]=s[11];s[11]=s[7];s[7]=s[3];s[3]=t;
+      // MixColumns (skip last round)
       if(r<Nr){
         for(var c=0;c<4;c++){
           var i=c*4,a=s[i],b=s[i+1],cc=s[i+2],d=s[i+3];
           s[i]=MUL2[a]^MUL3[b]^cc^d;s[i+1]=a^MUL2[b]^MUL3[cc]^d;s[i+2]=a^b^MUL2[cc]^MUL3[d];s[i+3]=MUL3[a]^b^cc^MUL2[d];
         }
       }
+      // AddRoundKey
       for(var i=0;i<4;i++){var w=W[r*4+i];s[i*4]^=(w>>>24)&0xff;s[i*4+1]^=(w>>>16)&0xff;s[i*4+2]^=(w>>>8)&0xff;s[i*4+3]^=w&0xff}
     }
     return s;
@@ -193,11 +214,15 @@
     var Nr=W.length/4-1;
     for(var i=0;i<4;i++){var w=W[Nr*4+i];s[i*4]^=(w>>>24)&0xff;s[i*4+1]^=(w>>>16)&0xff;s[i*4+2]^=(w>>>8)&0xff;s[i*4+3]^=w&0xff}
     for(var r=Nr-1;r>=0;r--){
+      // InvShiftRows
       var t=s[13];s[13]=s[9];s[9]=s[5];s[5]=s[1];s[1]=t;
       t=s[10];s[10]=s[2];s[2]=t;t=s[14];s[14]=s[6];s[6]=t;
       t=s[3];s[3]=s[7];s[7]=s[11];s[11]=s[15];s[15]=t;
+      // InvSubBytes
       for(var i=0;i<16;i++)s[i]=ISBOX[s[i]];
+      // AddRoundKey
       for(var i=0;i<4;i++){var w=W[r*4+i];s[i*4]^=(w>>>24)&0xff;s[i*4+1]^=(w>>>16)&0xff;s[i*4+2]^=(w>>>8)&0xff;s[i*4+3]^=w&0xff}
+      // InvMixColumns (skip round 0)
       if(r>0){
         for(var c=0;c<4;c++){
           var i=c*4,a=s[i],b=s[i+1],cc=s[i+2],d=s[i+3];
@@ -209,30 +234,50 @@
   }
 
   function pkcs7Pad(data){var n=16-(data.length%16);var out=new Uint8Array(data.length+n);out.set(data);for(var i=data.length;i<out.length;i++)out[i]=n;return out}
-  function pkcs7Unpad(data){var n=data[data.length-1];if(n<1||n>16)throw new Error("bad padding");return data.slice(0,data.length-n)}
+  function pkcs7Unpad(data){if(!data.length||data.length%16!==0)throw new Error("bad padding");var n=data[data.length-1];if(n<1||n>16||n>data.length)throw new Error("bad padding");for(var i=data.length-n;i<data.length;i++){if(data[i]!==n)throw new Error("bad padding")}return data.slice(0,data.length-n)}
 
   function aesCbcEncrypt(plainBytes,keyBytes,ivBytes){
-    var padded=pkcs7Pad(plainBytes);var W=keyExpansion(keyBytes);
-    var out=new Uint8Array(padded.length);var prev=new Uint8Array(ivBytes);
+    var padded=pkcs7Pad(plainBytes);
+    var W=keyExpansion(keyBytes);
+    var out=new Uint8Array(padded.length);
+    var prev=new Uint8Array(ivBytes);
     for(var off=0;off<padded.length;off+=16){
-      var block=new Uint8Array(16);for(var i=0;i<16;i++)block[i]=padded[off+i]^prev[i];
-      var enc=aesEncryptBlock(block,W);out.set(enc,off);prev=enc;
+      var block=new Uint8Array(16);
+      for(var i=0;i<16;i++)block[i]=padded[off+i]^prev[i];
+      var enc=aesEncryptBlock(block,W);
+      out.set(enc,off);prev=enc;
     }
     return out;
   }
 
   function aesCbcDecrypt(cipherBytes,keyBytes,ivBytes){
-    var W=keyExpansion(keyBytes);var out=new Uint8Array(cipherBytes.length);var prev=new Uint8Array(ivBytes);
+    if(!cipherBytes.length||cipherBytes.length%16!==0)throw new Error("bad ciphertext length");
+    var W=keyExpansion(keyBytes);
+    var out=new Uint8Array(cipherBytes.length);
+    var prev=new Uint8Array(ivBytes);
     for(var off=0;off<cipherBytes.length;off+=16){
-      var block=cipherBytes.slice(off,off+16);var dec=aesDecryptBlock(block,W);
-      for(var i=0;i<16;i++)out[off+i]=dec[i]^prev[i];prev=block;
+      var block=cipherBytes.slice(off,off+16);
+      var dec=aesDecryptBlock(block,W);
+      for(var i=0;i<16;i++)out[off+i]=dec[i]^prev[i];
+      prev=block;
     }
     return pkcs7Unpad(out);
   }
 
-  function b64Encode(bytes){var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);return btoa(bin)}
-  function b64Decode(str){var bin=atob(str);var out=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
+  function b64Encode(bytes){
+    var parts=[];
+    for(var i=0;i<bytes.length;i+=0x2000){
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i+0x2000, bytes.length))));
+    }
+    return btoa(parts.join(''));
+  }
+  function b64Decode(str){
+    var bin=atob(str);var out=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);
+    return out;
+  }
 
+  // CryptoJS-compatible encrypt: "Salted__" + salt + ciphertext -> base64
   function cjsEncrypt(plaintext, password) {
     var salt = crypto.getRandomValues(new Uint8Array(8));
     var kdf = evpKDF(password, salt);
@@ -243,14 +288,28 @@
     return b64Encode(all);
   }
 
+  // CryptoJS-compatible decrypt
   function cjsDecrypt(b64, password) {
-    var raw = b64Decode(b64);var salt = raw.slice(8, 16);var ct = raw.slice(16);
-    var kdf = evpKDF(password, salt);var dec = aesCbcDecrypt(ct, kdf.key, kdf.iv);
-    return new TextDecoder().decode(dec);
+    var raw;
+    try { raw = b64Decode(b64); } catch (e) { throw new Error("bad data"); }
+    if (raw.length < 32) throw new Error("bad data");
+    var header = new TextEncoder().encode("Salted__");
+    for (var i = 0; i < 8; i++) {
+      if (raw[i] !== header[i]) throw new Error("bad header");
+    }
+    var salt = raw.slice(8, 16);
+    var ct = raw.slice(16);
+    if (!ct.length || ct.length % 16 !== 0) throw new Error("bad ciphertext length");
+    var kdf = evpKDF(password, salt);
+    var dec = aesCbcDecrypt(ct, kdf.key, kdf.iv);
+    return new TextDecoder("utf-8", { fatal: true }).decode(dec);
   }
 
+  // ============================================================
+  // Buddha encoding logic
+  // ============================================================
   var DEFAULT_KEY = "takuron.top";
-  var PREFIX = "\u4f5b\u53c8\u66f0\uff1a";
+  var PREFIX = "\u4f5b\u53c8\u66f0\uff1a"; // 佛又曰：
 
   var MAP = [
     ["e","\u554e"],["E","\u7faf"],["t","\u5a46"],["T","\u63d0"],["a","\u6469"],["A","\u57f5"],
@@ -268,18 +327,27 @@
   ];
 
   function toGod(msg, key) {
-    var str = cjsEncrypt(msg, key);str = str.substring(10);
-    for (var i = 0; i < MAP.length; i++) str = str.split(MAP[i][0]).join(MAP[i][1]);
+    var str = cjsEncrypt(msg, key);
+    str = str.substring(10); // Remove "U2FsdGVkX1"
+    for (var i = 0; i < MAP.length; i++) {
+      str = str.split(MAP[i][0]).join(MAP[i][1]);
+    }
     return PREFIX + str;
   }
 
   function toMan(msg, key) {
     var str = msg.substring(PREFIX.length);
-    for (var i = 0; i < MAP.length; i++) str = str.split(MAP[i][1]).join(MAP[i][0]);
+    for (var i = 0; i < MAP.length; i++) {
+      str = str.split(MAP[i][1]).join(MAP[i][0]);
+    }
+    if (!str || !/^[A-Za-z0-9+/=]+$/.test(str)) throw new Error("invalid chars");
     return cjsDecrypt("U2FsdGVkX1" + str, key);
   }
 
+  // ============================================================
   // UI logic
+  // ============================================================
+  var MAX_LEN = 200000;
   function showAlert(type, msg) {
     document.getElementById("alertError").classList.add("hidden");
     document.getElementById("alertSuccess").classList.add("hidden");
@@ -291,23 +359,48 @@
     document.getElementById("alertError").classList.add("hidden");
     document.getElementById("alertSuccess").classList.add("hidden");
   }
+  function clearOutput() {
+    document.getElementById("outputText").value = "";
+    hideAlerts();
+  }
+  function normalizeCipher(msg) {
+    var s = String(msg).trim();
+    if (s.length > 3 && s.substring(0, 3) === "佛又曰") {
+      var sep = s.charAt(3);
+      if (sep === ":" || sep === "：") s = PREFIX + s.substring(4);
+    }
+    return s.replace(/\s+/g, "");
+  }
+  function checkLength(msg) {
+    if (msg.length > MAX_LEN) {
+      showAlert("error", "此言过重，难以承载。（文本过长，上限 " + MAX_LEN + " 字符）");
+      return false;
+    }
+    return true;
+  }
 
   document.getElementById("btnEncrypt").addEventListener("click", function() {
     hideAlerts();
     var msg = document.getElementById("inputText").value;
     var key = document.getElementById("inputKey").value || DEFAULT_KEY;
-    if (!msg) { showAlert("error", "\u65e0\u8a00\u8005\uff0c\u7eb5\u771f\u795e\u518d\u4e34\uff0c\u4ea6\u4e0d\u53ef\u6e21\u3002\uff08\u8bf7\u8f93\u5165\u5f85\u52a0\u5bc6\u7684\u660e\u6587\uff09"); return; }
-    try { document.getElementById("outputText").value = toGod(msg, key); }
-    catch(e) { showAlert("error", "\u52a0\u5bc6\u5931\u8d25: " + e.message); }
+    if (!msg) { showAlert("error", "无言者，纵真神再临，亦不可渡。（请输入待加密的明文）"); return; }
+    if (!checkLength(msg)) return;
+    try {
+      document.getElementById("outputText").value = toGod(msg, key);
+    } catch(e) {
+      showAlert("error", "加密失败: " + e.message);
+    }
   });
 
   document.getElementById("btnDecrypt").addEventListener("click", function() {
     hideAlerts();
-    var msg = document.getElementById("inputText").value;
+    var raw = document.getElementById("inputText").value;
     var key = document.getElementById("inputKey").value || DEFAULT_KEY;
-    if (!msg) { showAlert("error", "\u65e0\u8a00\u8005\uff0c\u7eb5\u771f\u795e\u518d\u4e34\uff0c\u4ea6\u4e0d\u53ef\u6e21\u3002\uff08\u8bf7\u8f93\u5165\u5f85\u89e3\u5bc6\u7684\u5bc6\u6587\uff09"); return; }
+    if (!raw || !raw.trim()) { showAlert("error", "无言者，纵真神再临，亦不可渡。（请输入待解密的密文）"); return; }
+    if (!checkLength(raw)) return;
+    var msg = normalizeCipher(raw);
     if (msg.substring(0, PREFIX.length) !== PREFIX) {
-      showAlert("error", "\u65bd\u4e3b\u53ef\u66fe\u8bb0\u5f97\u6b64\u4e3a\u4f55\u9ad8\u50e7\u6240\u8a00\uff1f\uff08\u5bc6\u6587\u987b\u4ee5\u201c\u4f5b\u53c8\u66f0\uff1a\u201d\u5f00\u5934\uff09");
+      showAlert("error", "施主可曾记得此为...（密文须以“佛又曰：”开头）");
       return;
     }
     try {
@@ -315,33 +408,85 @@
       if (!result) throw new Error("empty");
       document.getElementById("outputText").value = result;
     } catch(e) {
-      showAlert("error", "\u65bd\u4e3b\u53ef\u66fe\u8bb0\u5f97\u6b64\u4e3a\u4f55\u9ad8\u50e7\u6240\u8a00\uff1f\uff08\u4f5b\u8bed\u6709\u8bef\uff0c\u8bf7\u786e\u8ba4\u5bc6\u94a5\u6b63\u786e\u4e14\u5bc6\u6587\u672a\u88ab\u7be1\u6539\uff09");
+      if (e.message === "invalid chars") {
+        showAlert("error", "佛语有杂音，无法辨识。（密文包含无法识别的字符，请确认复制完整）");
+      } else if (e.message === "bad header" || e.message === "bad data" || e.message === "bad ciphertext length") {
+        showAlert("error", "佛语残缺，难以参悟。（密文不完整或已损坏）");
+      } else {
+        showAlert("error", "施主可曾记得此为...（密钥错误或密文已被篡改）");
+      }
     }
+  });
+
+  document.getElementById("btnUseResult").addEventListener("click", function() {
+    hideAlerts();
+    var text = document.getElementById("outputText").value;
+    if (!text) { showAlert("error", "无内容可回填"); return; }
+    var inputEl = document.getElementById("inputText");
+    inputEl.value = text;
+    document.getElementById("outputText").value = "";
+    inputEl.focus();
+    showAlert("success", "已回填输入框");
+  });
+
+  document.getElementById("btnToggleKey").addEventListener("click", function() {
+    var keyInput = document.getElementById("inputKey");
+    var show = keyInput.type === "password";
+    keyInput.type = show ? "text" : "password";
+    this.textContent = show ? "隐藏" : "显示";
+    this.setAttribute("aria-label", show ? "隐藏箴言" : "显示箴言");
+  });
+
+  ["inputText", "inputKey"].forEach(function(id) {
+    document.getElementById(id).addEventListener("input", clearOutput);
   });
 
   document.getElementById("btnCopy").addEventListener("click", function() {
     hideAlerts();
     var text = document.getElementById("outputText").value;
-    if (!text) { showAlert("error", "\u65e0\u5185\u5bb9\u53ef\u590d\u5236"); return; }
-    navigator.clipboard.writeText(text).then(function() {
-      showAlert("success", "\u590d\u5236\u6210\u529f");
-    }).catch(function() {
+    if (!text) { showAlert("error", "无内容可复制"); return; }
+    function fallbackCopy() {
       var el = document.getElementById("outputText");
-      el.select(); document.execCommand("copy");
-      showAlert("success", "\u590d\u5236\u6210\u529f");
-    });
+      el.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      if (ok) showAlert("success", "复制成功");
+      else showAlert("error", "复制失败，请手动复制");
+    }
+    if (!navigator.clipboard || !navigator.clipboard.writeText) { fallbackCopy(); return; }
+    navigator.clipboard.writeText(text).then(function() {
+      showAlert("success", "复制成功");
+    }).catch(fallbackCopy);
   });
 
-  document.getElementById("btnHelp").addEventListener("click", function() {
-    var m = document.getElementById("helpModal");
-    m.classList.remove("hidden"); m.classList.add("flex");
+  var helpModal = document.getElementById("helpModal");
+  var btnHelp = document.getElementById("btnHelp");
+  var btnCloseHelp = document.getElementById("btnCloseHelp");
+  function openHelp() {
+    helpModal.classList.remove("hidden");
+    helpModal.classList.add("flex");
+    btnCloseHelp.focus();
+  }
+  function closeHelp() {
+    if (helpModal.classList.contains("hidden")) return;
+    helpModal.classList.add("hidden");
+    helpModal.classList.remove("flex");
+    btnHelp.focus();
+  }
+  btnHelp.addEventListener("click", openHelp);
+  btnCloseHelp.addEventListener("click", closeHelp);
+  helpModal.addEventListener("click", function(e) {
+    if (e.target === this) closeHelp();
   });
-  document.getElementById("btnCloseHelp").addEventListener("click", function() {
-    var m = document.getElementById("helpModal");
-    m.classList.add("hidden"); m.classList.remove("flex");
-  });
-  document.getElementById("helpModal").addEventListener("click", function(e) {
-    if (e.target === this) { this.classList.add("hidden"); this.classList.remove("flex"); }
+  document.addEventListener("keydown", function(e) {
+    if (e.key === "Escape") { closeHelp(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      if (!helpModal.classList.contains("hidden")) return;
+      var v = document.getElementById("inputText").value.trim();
+      var isCipher = v.substring(0, 3) === "佛又曰";
+      document.getElementById(isCipher ? "btnDecrypt" : "btnEncrypt").click();
+    }
   });
 })();
 </script>

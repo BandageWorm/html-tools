@@ -27,7 +27,8 @@ tailwind.config = {
 .hl-num { color: #e06c75; }
 .hl-bool { color: #e06c75; }
 .hl-null { color: #f44747; }
-.fold-toggle { cursor: pointer; user-select: none; color: #201f1f; display: inline-block; width: 1em; text-align: center; margin-left: -1.2em; }
+.error { color: #f44747; }
+.fold-toggle { cursor: pointer; user-select: none; color: #888; display: inline-block; width: 1em; text-align: center; margin-right: 0.15em; }
 .fold-toggle:hover { color: #3b82f6; }
 .fold-content.collapsed { display: none; }
 .fold-placeholder { display: none; cursor: pointer; color: #888; font-style: italic; }
@@ -60,6 +61,12 @@ tailwind.config = {
     <button onclick="escapeText()"
       class="px-2.5 py-1 text-xs bg-blue-500 hover:bg-blue-600 text-white rounded transition-colors">
       加转义</button>
+    <button onclick="toggleAllFolds(true)"
+      class="px-2.5 py-1 text-xs bg-gray-500 hover:bg-gray-600 text-white rounded transition-colors">
+      全部折叠</button>
+    <button onclick="toggleAllFolds(false)"
+      class="px-2.5 py-1 text-xs bg-gray-500 hover:bg-gray-600 text-white rounded transition-colors">
+      全部展开</button>
     <button onclick="doUrlEncode()"
       class="px-2.5 py-1 text-xs bg-green-500 hover:bg-green-600 text-white rounded transition-colors">
       URL 编码</button>
@@ -102,9 +109,10 @@ tailwind.config = {
 
     <!-- 输出面板 -->
     <div class="flex-1 flex flex-col min-h-0">
-      <div class="flex items-center justify-between mb-1 px-1">
-        <label class="text-sm text-gray-500">输出</label>
-        <span class="text-sm text-gray-400 cursor-pointer hover:text-blue-500 select-none"
+      <div class="flex items-center justify-between gap-2 mb-1 px-1">
+        <label class="text-sm text-gray-500 shrink-0">输出</label>
+        <span id="status" class="flex-1 text-[11px] text-amber-600 truncate"></span>
+        <span class="text-sm text-gray-400 cursor-pointer hover:text-blue-500 select-none shrink-0"
               onclick="toggleOutputWrap(this)">折行: 开</span>
       </div>
       <div class="relative flex-1 min-h-[30vh] lg:min-h-0">
@@ -112,7 +120,7 @@ tailwind.config = {
           class="code absolute inset-0 w-full h-full p-3 text-sm leading-relaxed
                  whitespace-pre-wrap break-words overflow-auto rounded-lg
                  bg-[#1e1e1e] text-[#d4d4d4] border border-gray-300"></div>
-        <button onclick="copyOutput()"
+        <button id="copyBtn" onclick="copyOutput()"
           class="absolute bottom-2 right-2 px-4 py-1.5 text-sm border border-gray-600 bg-[#2d2d2d]
                  text-gray-400 rounded-lg hover:text-gray-200 opacity-70 hover:opacity-100 transition-opacity z-10">
           复制</button>
@@ -123,7 +131,9 @@ tailwind.config = {
 <script>
 const inputEl = document.getElementById('input');
 const outputEl = document.getElementById('output-pre');
+const statusEl = document.getElementById('status');
 let rawOutput = '';
+let outputIsError = false;
 
 function esc(s) {
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -139,7 +149,9 @@ function toggleOutputWrap(el) {
   el.textContent = outputEl.classList.contains('nowrap') ? '折行: 关' : '折行: 开';
 }
 
+// --- JSON折叠渲染 ---
 let foldId = 0;
+let foldCount = 0;
 function renderJsonHtml(obj, indent) {
   indent = indent || 0;
   const pad = '  '.repeat(indent);
@@ -155,10 +167,10 @@ function renderJsonHtml(obj, indent) {
     for (let i = 0; i < obj.length; i++) {
       lines.push(pad1 + renderJsonHtml(obj[i], indent + 1) + (i < obj.length - 1 ? ',' : ''));
     }
-    const summary = esc('[/* ' + obj.length + ' items */]');
-    return '<span class="fold-toggle" id="ft'+id+'" onclick="toggleFold('+id+')">▼</span>[' +
-      '\n<span class="fold-content" id="fc'+id+'">' + lines.join('\n') + '\n' + pad + '</span>' +
-      '<span class="fold-placeholder" id="fp'+id+'" onclick="toggleFold('+id+')">' + summary + '</span>]';
+    const summary = esc('/* ' + obj.length + ' items */');
+    return '<span class="fold-toggle" id="ft' + id + '" onclick="toggleFold(' + id + ')">▼</span>[' +
+      '<span class="fold-content" id="fc' + id + '">\n' + lines.join('\n') + '\n' + pad + '</span>' +
+      '<span class="fold-placeholder" id="fp' + id + '" onclick="toggleFold(' + id + ')">' + summary + '</span>]';
   }
   const keys = Object.keys(obj);
   if (keys.length === 0) return '{}';
@@ -167,19 +179,32 @@ function renderJsonHtml(obj, indent) {
     const k = keys[i];
     lines.push(pad1 + '<span class="hl-key">' + esc(JSON.stringify(k)) + '</span>: ' + renderJsonHtml(obj[k], indent + 1) + (i < keys.length - 1 ? ',' : ''));
   }
-  const summary = esc('{/* ' + keys.length + ' keys */}');
-  return '<span class="fold-toggle" id="ft'+id+'" onclick="toggleFold('+id+')">▼</span>{' +
-    '\n<span class="fold-content" id="fc'+id+'">' + lines.join('\n') + '\n' + pad + '</span>' +
-    '<span class="fold-placeholder" id="fp'+id+'" onclick="toggleFold('+id+')">' + summary + '</span>}';
+  const summary = esc('/* ' + keys.length + ' keys */');
+  return '<span class="fold-toggle" id="ft' + id + '" onclick="toggleFold(' + id + ')">▼</span>{' +
+    '<span class="fold-content" id="fc' + id + '">\n' + lines.join('\n') + '\n' + pad + '</span>' +
+    '<span class="fold-placeholder" id="fp' + id + '" onclick="toggleFold(' + id + ')">' + summary + '</span>}';
 }
 
 function toggleFold(id) {
   const content = document.getElementById('fc' + id);
   const ph = document.getElementById('fp' + id);
   const toggle = document.getElementById('ft' + id);
+  if (!content || !ph || !toggle) return;
   const collapsed = content.classList.toggle('collapsed');
   ph.classList.toggle('show', collapsed);
   toggle.textContent = collapsed ? '▶' : '▼';
+}
+
+function toggleAllFolds(collapse) {
+  for (let id = 0; id < foldCount; id++) {
+    const content = document.getElementById('fc' + id);
+    const ph = document.getElementById('fp' + id);
+    const toggle = document.getElementById('ft' + id);
+    if (!content || !ph || !toggle) continue;
+    content.classList.toggle('collapsed', collapse);
+    ph.classList.toggle('show', collapse);
+    toggle.textContent = collapse ? '▶' : '▼';
+  }
 }
 
 function highlightTokens(json) {
@@ -200,55 +225,113 @@ function highlightTokens(json) {
   return r;
 }
 
+function setStatus(text) {
+  statusEl.textContent = text || '';
+  statusEl.title = text || '';
+}
+
 function setOutput(text, isJson, parsed) {
   rawOutput = text;
-  if (isJson && parsed !== undefined) { foldId = 0; outputEl.innerHTML = renderJsonHtml(parsed, 0); }
-  else if (isJson) { outputEl.innerHTML = highlightTokens(text); }
-  else { outputEl.innerHTML = esc(text); }
+  outputIsError = false;
+  setStatus('');
+  if (isJson && parsed !== undefined) {
+    foldId = 0;
+    try {
+      outputEl.innerHTML = renderJsonHtml(parsed, 0);
+      foldCount = foldId;
+    } catch (e) {
+      outputEl.innerHTML = highlightTokens(text);
+      foldCount = 0;
+      setStatus('嵌套过深，已关闭折叠显示');
+    }
+  } else if (isJson) {
+    foldCount = 0;
+    outputEl.innerHTML = highlightTokens(text);
+  } else {
+    foldCount = 0;
+    outputEl.innerHTML = esc(text);
+  }
+}
+
+function setError(msg) {
+  rawOutput = '';
+  outputIsError = true;
+  foldCount = 0;
+  outputEl.innerHTML = '<span class="error">' + esc(msg) + '</span>';
+  setStatus('解析失败');
 }
 
 function formatJSON() {
   try {
     const obj = JSON.parse(inputEl.value);
     setOutput(JSON.stringify(obj, null, 2), true, obj);
-  } catch(e) {
+  } catch (e) {
+    // 尝试对不完整JSON做token级格式化
     const result = tokenFormat(inputEl.value);
-    if (result) { setOutput(result, false); outputEl.innerHTML = highlightTokens(result); }
-    else { setOutput('错误: 输入不是合法的JSON\n' + e.message, false); }
+    if (result) {
+      setOutput(result.text, true);
+      setStatus(result.dropped ? '非严格 JSON，已宽松格式化；无法识别的内容已忽略' : '非严格 JSON，已宽松格式化');
+    } else {
+      setError('错误: 输入不是合法的JSON\n' + e.message);
+    }
   }
 }
 
 function tokenFormat(text) {
   const re = /"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b|[{}\[\]:,]/g;
-  const tokens = text.match(re);
-  if (!tokens) return null;
+  const tokens = [];
+  let dropped = false;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (text.slice(last, m.index).trim()) dropped = true;
+    tokens.push(m[0]);
+    last = re.lastIndex;
+  }
+  if (text.slice(last).trim()) dropped = true;
+  if (!tokens.length) return null;
   let r = '', indent = 0;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (t === '}' || t === ']') { indent--; r += '\n' + '  '.repeat(indent) + t; }
-    else if (t === '{' || t === '[') { r += t + '\n'; indent++; r += '  '.repeat(indent); }
-    else if (t === ',') { r += ',\n' + '  '.repeat(indent); }
-    else if (t === ':') { r += ': '; }
-    else { r += t; }
+    if (t === '}' || t === ']') {
+      indent = Math.max(0, indent - 1);
+      r += '\n' + '  '.repeat(indent) + t;
+    } else if (t === '{' || t === '[') {
+      r += t + '\n';
+      indent++;
+      r += '  '.repeat(indent);
+    } else if (t === ',') {
+      r += ',\n' + '  '.repeat(indent);
+    } else if (t === ':') {
+      r += ': ';
+    } else {
+      r += t;
+    }
   }
-  return r;
+  return { text: r, dropped: dropped };
 }
 
 function compressJSON() {
-  try { const obj = JSON.parse(inputEl.value); setOutput(JSON.stringify(obj), true); }
-  catch(e) { setOutput('错误: 输入不是合法的JSON\n' + e.message, false); }
+  try {
+    const obj = JSON.parse(inputEl.value);
+    setOutput(JSON.stringify(obj), true);
+  } catch (e) { setError('错误: 输入不是合法的JSON\n' + e.message); }
 }
 
 function simpleUnescape(s) {
-  return s.replace(/\\(n|r|t|"|\\)/g, function(_, c) {
+  return s.replace(/\\(u[0-9a-fA-F]{4}|n|r|t|"|\\|\/|b|f)/g, function(_, c) {
+    if (c[0] === 'u') return String.fromCharCode(parseInt(c.slice(1), 16));
     if (c === 'n') return '\n'; if (c === 'r') return '\r';
     if (c === 't') return '\t'; if (c === '"') return '"';
-    if (c === '\\') return '\\'; return c;
+    if (c === '\\') return '\\'; if (c === '/') return '/';
+    if (c === 'b') return '\b'; if (c === 'f') return '\f';
+    return c;
   });
 }
 function doUnescape(text) {
-  if (text.startsWith('"') && text.endsWith('"')) {
-    try { return JSON.parse(text); } catch(e) { return simpleUnescape(text); }
+  const t = text.trim();
+  if (t.startsWith('"') && t.endsWith('"')) {
+    try { return JSON.parse(t); } catch (e) { return simpleUnescape(text); }
   }
   return simpleUnescape(text);
 }
@@ -256,33 +339,82 @@ function doUnescape(text) {
 function unescapeOnly() { setOutput(doUnescape(inputEl.value), false); }
 function unescapeAndFormat() {
   let text = doUnescape(inputEl.value);
-  try { const obj = JSON.parse(text); setOutput(JSON.stringify(obj, null, 2), true, obj); }
-  catch(e) { setOutput(text, false); }
+  try {
+    const obj = JSON.parse(text);
+    setOutput(JSON.stringify(obj, null, 2), true, obj);
+  } catch (e) { setOutput(text, false); }
 }
 function escapeText() {
   let text = inputEl.value;
-  try { text = JSON.stringify(JSON.parse(text)); } catch(e) {}
-  setOutput(text.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,'\\n').replace(/\r/g,'\\r').replace(/\t/g,'\\t'), false);
+  try { text = JSON.stringify(JSON.parse(text)); } catch (e) {}
+  const out = text.replace(/[\\"\x00-\x1f\u2028\u2029]/g, function(ch) {
+    switch (ch) {
+      case '\\': return '\\\\';
+      case '"': return '\\"';
+      case '\b': return '\\b';
+      case '\f': return '\\f';
+      case '\n': return '\\n';
+      case '\r': return '\\r';
+      case '\t': return '\\t';
+      default: return '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
+    }
+  });
+  setOutput(out, false);
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  document.body.removeChild(ta);
+  return ok;
 }
 
 function copyOutput() {
-  navigator.clipboard.writeText(rawOutput).then(() => {
-    const btn = document.querySelector('[onclick="copyOutput()"]');
-    btn.textContent = '已复制'; setTimeout(() => btn.textContent = '复制', 1500);
-  });
+  if (outputIsError || !rawOutput) {
+    alert('当前没有可复制的有效输出');
+    return;
+  }
+  const btn = document.getElementById('copyBtn');
+  const done = () => {
+    if (!btn) return;
+    btn.textContent = '已复制';
+    setTimeout(() => btn.textContent = '复制', 1500);
+  };
+  const failed = () => alert('复制失败，请手动复制');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(rawOutput).then(done).catch(() => {
+      if (fallbackCopy(rawOutput)) done(); else failed();
+    });
+  } else if (fallbackCopy(rawOutput)) {
+    done();
+  } else {
+    failed();
+  }
 }
 function pasteClipboard() {
-  navigator.clipboard.readText().then(text => { inputEl.value = text; });
+  if (!navigator.clipboard || !navigator.clipboard.readText) {
+    alert('当前环境不支持读取剪贴板，请手动粘贴');
+    return;
+  }
+  navigator.clipboard.readText()
+    .then(text => { inputEl.value = text; })
+    .catch(() => alert('读取剪贴板失败，请检查浏览器权限或手动粘贴'));
 }
 
 /* ========== URL 编解码 ========== */
 function doUrlEncode() {
   try { setOutput(encodeURIComponent(inputEl.value), false); }
-  catch (e) { setOutput('错误: ' + e.message, false); }
+  catch (e) { setError('错误: ' + e.message); }
 }
 function doUrlDecode() {
   try { setOutput(decodeURIComponent(inputEl.value), false); }
-  catch (e) { setOutput('错误: ' + e.message, false); }
+  catch (e) { setError('错误: ' + e.message); }
 }
 
 /* ========== Base64 编解码（支持中文） ========== */
@@ -290,25 +422,26 @@ function doBase64Encode() {
   try {
     const bytes = new TextEncoder().encode(inputEl.value);
     let binary = '';
-    bytes.forEach(b => binary += String.fromCharCode(b));
+    for (let i = 0; i < bytes.length; i += 0x2000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 0x2000, bytes.length)));
+    }
     setOutput(btoa(binary), false);
-  } catch (e) { setOutput('错误: ' + e.message, false); }
+  } catch (e) { setError('错误: ' + e.message); }
 }
 function doBase64Decode() {
   try {
     const binary = atob(inputEl.value.trim());
     const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
     setOutput(new TextDecoder().decode(bytes), false);
-  } catch (e) { setOutput('错误: 无法解码，请确认输入是合法的 Base64 字符串\n' + e.message, false); }
+  } catch (e) { setError('错误: 无法解码，请确认输入是合法的 Base64 字符串\n' + e.message); }
 }
 
 /* ========== MD5 ========== */
 function doMd5() {
   try {
-    const text = inputEl.value;
-    const result = md5(text);
+    const result = md5(inputEl.value);
     setOutput(result, false);
-  } catch (e) { setOutput('错误: ' + e.message, false); }
+  } catch (e) { setError('错误: ' + e.message); }
 }
 
 /* 轻量 MD5 实现 */
@@ -367,6 +500,13 @@ function md5(string) {
   var utf8 = unescape(encodeURIComponent(string));
   return hex(md51(utf8));
 }
+
+inputEl.addEventListener('keydown', function(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    formatJSON();
+  }
+});
 </script>
 </body>
 </html>

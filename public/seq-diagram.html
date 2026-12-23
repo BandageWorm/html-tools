@@ -5,11 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>序列图工具</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<style>
+  #diagram svg { max-width: 100%; height: auto; }
+</style>
 </head>
-<body class="bg-gray-100 min-h-screen flex flex-col p-3 md:p-5">
+<body class="bg-gray-100 h-screen flex flex-col p-3 md:p-5">
 
   <!-- 顶部控制栏 -->
-  <div class="flex flex-wrap items-center gap-3 mb-3 shrink-0">
+  <div class="flex flex-wrap items-center gap-2 md:gap-3 mb-3 shrink-0">
     <a href="/" class="text-gray-400 hover:text-blue-500 text-base">← 返回</a>
     <h1 class="text-xl md:text-xl font-semibold text-gray-800">序列图工具</h1>
     <select id="theme"
@@ -21,6 +24,9 @@
     <button onclick="savePNG()"
       class="px-4 py-2 text-sm md:text-sm bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg transition-colors">
       保存图片</button>
+    <button onclick="exportSvg()"
+      class="px-4 py-2 text-sm md:text-sm bg-blue-500 hover:bg-blue-600 text-white rounded-lg transition-colors">
+      导出 SVG</button>
     <span class="text-sm text-gray-400 hidden sm:inline">左侧输入，右侧实时更新</span>
   </div>
 
@@ -29,7 +35,7 @@
 
     <!-- 编辑器 -->
     <div class="flex-1 min-h-[35vh] lg:min-h-0 relative">
-      <textarea id="editor"
+      <textarea id="editor" spellcheck="false"
         class="absolute inset-0 w-full h-full p-4 font-mono text-sm md:text-sm leading-relaxed
                border border-gray-300 rounded-lg resize-none outline-none bg-white
                focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors">
@@ -40,42 +46,107 @@ Alice->>Bob: That's great!</textarea>
     </div>
 
     <!-- 图表输出 -->
-    <div class="flex-1 min-h-[35vh] lg:min-h-0 bg-white border border-gray-300 rounded-lg p-4 md:p-5 overflow-auto">
-      <div id="diagram"></div>
+    <div class="flex-1 min-h-[35vh] lg:min-h-0 flex flex-col bg-white border border-gray-300 rounded-lg overflow-hidden">
+      <div id="errorBar"
+        class="hidden px-3 py-2 text-sm text-red-600 bg-red-50 border-b border-red-200 whitespace-pre-wrap"></div>
+      <div id="diagram" class="flex-1 p-4 md:p-5 overflow-auto"></div>
     </div>
   </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/raphael/2.3.0/raphael.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/underscore.js/1.13.6/underscore-min.js"></script>
-  <script src="https://bramp.github.io/js-sequence-diagrams/js/sequence-diagram-min.js"></script>
+  <div id="loading"
+    class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white border border-gray-300 rounded-lg shadow-lg px-4 py-3 text-sm text-gray-500 z-50">
+    正在加载绘图库...</div>
+
   <script>
+    const STORAGE_KEY = 'seq_diagram_state_v1';
     const editor = document.getElementById('editor');
     const diagramDiv = document.getElementById('diagram');
+    const errorBar = document.getElementById('errorBar');
     const themeSelect = document.getElementById('theme');
+    const loading = document.getElementById('loading');
+
+    let diagramReady = false;
+    let renderTimer = null;
+
+    function showError(msg) {
+      errorBar.textContent = msg;
+      errorBar.classList.remove('hidden');
+    }
+    function clearError() {
+      errorBar.textContent = '';
+      errorBar.classList.add('hidden');
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const st = JSON.parse(raw);
+        if (typeof st.text === 'string') editor.value = st.text;
+        if (st.theme === 'simple' || st.theme === 'hand') themeSelect.value = st.theme;
+      } catch (e) { /* ignore unavailable storage */ }
+    }
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          text: editor.value,
+          theme: themeSelect.value
+        }));
+      } catch (e) { /* ignore unavailable storage */ }
+    }
 
     function render() {
-      diagramDiv.innerHTML = '';
+      if (!diagramReady) return;
       try {
         const diagram = Diagram.parse(editor.value);
+        diagramDiv.innerHTML = '';
         diagram.drawSVG('diagram', { theme: themeSelect.value });
+        clearError();
       } catch (e) {
-        diagramDiv.innerHTML = '<pre class="text-red-500 text-sm">' + e.message + '</pre>';
+        showError(e && e.message ? e.message : String(e));
       }
     }
 
-    editor.addEventListener('input', render);
-    themeSelect.addEventListener('change', render);
-    render();
+    function serializeSvg() {
+      const svg = diagramDiv.querySelector('svg');
+      if (!svg) return null;
+      const clone = svg.cloneNode(true);
+      if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      const bbox = svg.getBoundingClientRect();
+      return {
+        data: new XMLSerializer().serializeToString(clone),
+        width: bbox.width || parseFloat(svg.getAttribute('width')) || 0,
+        height: bbox.height || parseFloat(svg.getAttribute('height')) || 0
+      };
+    }
+
+    function exportSvg() {
+      const info = serializeSvg();
+      if (!info) {
+        showError('当前没有可导出的序列图');
+        return;
+      }
+      const blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + info.data], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'sequence-diagram.svg';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+    }
 
     function savePNG() {
-      const svg = diagramDiv.querySelector('svg');
-      if (!svg) return;
-      const svgData = new XMLSerializer().serializeToString(svg);
+      const info = serializeSvg();
+      if (!info || !info.width || !info.height) {
+        showError('当前没有可保存的序列图');
+        return;
+      }
       const canvas = document.createElement('canvas');
-      const bbox = svg.getBoundingClientRect();
       const scale = 2;
-      canvas.width = bbox.width * scale;
-      canvas.height = bbox.height * scale;
+      canvas.width = Math.ceil(info.width * scale);
+      canvas.height = Math.ceil(info.height * scale);
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -85,10 +156,97 @@ Alice->>Bob: That's great!</textarea>
         const a = document.createElement('a');
         a.download = 'sequence-diagram.png';
         a.href = canvas.toDataURL('image/png');
+        document.body.appendChild(a);
         a.click();
+        document.body.removeChild(a);
       };
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgData);
+      img.onerror = function() { showError('导出 PNG 失败'); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(info.data);
     }
+
+    editor.addEventListener('input', function() {
+      saveState();
+      if (!diagramReady) return;
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(render, 200);
+    });
+    themeSelect.addEventListener('change', function() {
+      saveState();
+      if (!diagramReady) return;
+      clearTimeout(renderTimer);
+      render();
+    });
+
+    const LIBS = [
+      {
+        name: 'Raphael',
+        test: function() { return typeof Raphael !== 'undefined'; },
+        urls: [
+          'https://cdnjs.cloudflare.com/ajax/libs/raphael/2.3.0/raphael.min.js',
+          'https://cdn.jsdelivr.net/npm/raphael@2.3.0/raphael.min.js'
+        ]
+      },
+      {
+        name: 'Underscore.js',
+        test: function() { return typeof _ !== 'undefined'; },
+        urls: [
+          'https://cdnjs.cloudflare.com/ajax/libs/underscore.js/1.13.6/underscore-min.js',
+          'https://cdn.jsdelivr.net/npm/underscore@1.13.6/underscore-min.js'
+        ]
+      },
+      {
+        name: 'js-sequence-diagrams',
+        test: function() { return typeof Diagram !== 'undefined'; },
+        urls: [
+          'https://cdnjs.cloudflare.com/ajax/libs/js-sequence-diagrams/1.0.6/sequence-diagram-min.js',
+          'https://cdn.jsdelivr.net/gh/bramp/js-sequence-diagrams@master/dist/sequence-diagram-min.js',
+          'https://bramp.github.io/js-sequence-diagrams/js/sequence-diagram-min.js'
+        ]
+      }
+    ];
+
+    function loadScript(url) {
+      return new Promise(function(resolve, reject) {
+        const s = document.createElement('script');
+        s.src = url;
+        s.onload = function() { resolve(); };
+        s.onerror = function() {
+          s.remove();
+          reject(new Error('加载失败: ' + url));
+        };
+        document.head.appendChild(s);
+      });
+    }
+
+    function loadLib(lib) {
+      if (lib.test()) return Promise.resolve();
+      return lib.urls.reduce(function(p, url) {
+        return p.catch(function() {
+          return loadScript(url).then(function() {
+            if (!lib.test()) throw new Error('脚本已加载但未生效: ' + url);
+          });
+        });
+      }, Promise.reject());
+    }
+
+    function boot() {
+      loadState();
+      Promise.all([loadLib(LIBS[0]), loadLib(LIBS[1])])
+        .then(function() { return loadLib(LIBS[2]); })
+        .then(function() {
+          diagramReady = true;
+          if (loading.parentNode) loading.remove();
+          render();
+        })
+        .catch(function(err) {
+          const detail = err && err.message ? err.message : '未知错误';
+          loading.textContent = '依赖库加载失败，请检查网络后刷新页面';
+          loading.classList.add('text-red-600', 'border-red-200');
+          showError('依赖库加载失败（' + detail + '）。请检查网络后刷新页面。');
+        });
+    }
+
+    boot();
   </script>
 </body>
 </html>
